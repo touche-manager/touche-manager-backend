@@ -22,12 +22,20 @@ public class MinioConfig {
     @Value("${minio.bucket-name}")
     private String bucketName;
 
+    @Value("${minio.region:}")
+    private String region;
+
     @Bean
     public MinioClient minioClient() {
-        MinioClient minioClient = MinioClient.builder()
+        MinioClient.Builder builder = MinioClient.builder()
                 .endpoint(endpoint)
-                .credentials(accessKey, secretKey)
-                .build();
+                .credentials(accessKey, secretKey);
+
+        if (region != null && !region.isBlank()) {
+            builder.region(region);
+        }
+
+        MinioClient minioClient = builder.build();
 
         try {
             boolean found = minioClient.bucketExists(

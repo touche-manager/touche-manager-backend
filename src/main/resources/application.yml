@@ -1,3 +1,6 @@
+server:
+  port: ${PORT:8080}
+
 spring:
   application:
     name: touche-manager
@@ -24,9 +27,10 @@ minio:
   access-key: ${MINIO_ACCESS_KEY:minioadmin}
   secret-key: ${MINIO_SECRET_KEY:minioadmin}
   bucket-name: ${MINIO_BUCKET_NAME:touche-documents}
+  region: ${MINIO_REGION:}
 
 cors:
-  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://192.168.100.126:4200,http://192.168.100.54:4200,http://192.168.100.9:4200,https://localhost:4200,https://192.168.100.126:4200,https://192.168.100.54:4200,https://192.168.100.9:4200,https://directly-sharpie-landside.ngrok-free.dev,https://touche-manager.web.app,https://touche-manager.firebaseapp.com}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://10.16.16.43:4200,https://10.16.16.43:4200,http://192.168.100.126:4200,http://192.168.100.54:4200,http://192.168.100.9:4200,https://localhost:4200,https://192.168.100.126:4200,https://192.168.100.54:4200,https://192.168.100.9:4200,https://directly-sharpie-landside.ngrok-free.dev,https://touche-manager.web.app,https://touche-manager.firebaseapp.com}
 
 jwt:
   secret: ${JWT_SECRET:touche-manager-secret-key-dev-only-change-in-production-256bits!!}
@@ -68,6 +72,9 @@ spring:
   config:
     activate:
       on-profile: prod
+  datasource:
+    hikari:
+      maximum-pool-size: 5
 springdoc:
   swagger-ui:
     enabled: false
