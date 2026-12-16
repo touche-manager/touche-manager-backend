@@ -75,6 +75,11 @@ spring:
   datasource:
     hikari:
       maximum-pool-size: 5
+  jpa:
+    properties:
+      hibernate:
+        # Supabase ships its own auth.users; without this, schema update mistakes it for our users table
+        default_schema: public
 springdoc:
   swagger-ui:
     enabled: false
