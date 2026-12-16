@@ -17,19 +17,19 @@ INSERT INTO roles (name) VALUES ('ORGANIZER') ON CONFLICT (name) DO NOTHING;
 -- password = bcrypt("password123")
 -- ─────────────────────────────────────────
 INSERT INTO users (id, email, password, active, created_at) VALUES
-  (100, 'organizador@touche.com', '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (101, 'gomez@touche.com',       '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (102, 'rodriguez@touche.com',   '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (103, 'martinez@touche.com',    '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (104, 'lopez@touche.com',       '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (105, 'garcia@touche.com',      '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (106, 'sanchez@touche.com',     '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (107, 'fernandez@touche.com',   '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (108, 'perez@touche.com',       '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (110, 'alvarez@touche.com',     '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (111, 'torres@touche.com',      '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (112, 'reyes@touche.com',       '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW()),
-  (113, 'flores@touche.com',      '$2a$10$7QJ8vHzUFfomEbXLOKTyMu8Q4A1bKsJtPROkR5vNmY3P.wFqb1VJy', true, NOW())
+  (100, 'organizador@touche.com', '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (101, 'gomez@touche.com',       '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (102, 'rodriguez@touche.com',   '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (103, 'martinez@touche.com',    '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (104, 'lopez@touche.com',       '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (105, 'garcia@touche.com',      '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (106, 'sanchez@touche.com',     '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (107, 'fernandez@touche.com',   '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (108, 'perez@touche.com',       '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (110, 'alvarez@touche.com',     '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (111, 'torres@touche.com',      '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (112, 'reyes@touche.com',       '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW()),
+  (113, 'flores@touche.com',      '$2a$10$D/jfkyiLy3zvhG6tYWRAlerCA1he4/2sMvj00p7NjvjyXy.xKmGU2', true, NOW())
 ON CONFLICT (id) DO NOTHING;
 
 -- Roles
