@@ -1,11 +1,13 @@
 package com.touchemanager.shared.service.impl;
 
 import com.touchemanager.shared.service.FileStorageService;
-import io.minio.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+
 import java.io.InputStream;
 import java.util.UUID;
 
@@ -13,7 +15,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MinioFileStorageServiceImpl implements FileStorageService {
 
-    private final MinioClient minioClient;
+    private final S3Client s3Client;
 
     @Value("${minio.bucket-name}")
     private String bucketName;
@@ -25,45 +27,30 @@ public class MinioFileStorageServiceImpl implements FileStorageService {
         String fileKey = directory + "/" + UUID.randomUUID().toString() + "_" + cleanOriginalName;
 
         try {
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(bucketName)
-                            .object(fileKey)
-                            .stream(file.getInputStream(), file.getSize(), -1)
-                            .contentType(file.getContentType())
-                            .build()
-            );
+            s3Client.putObject(
+                    b -> b.bucket(bucketName).key(fileKey).contentType(file.getContentType()),
+                    RequestBody.fromBytes(file.getBytes()));
             return fileKey;
         } catch (Exception e) {
-            throw new RuntimeException("Failed to upload file to MinIO", e);
+            throw new RuntimeException("Failed to upload file to storage", e);
         }
     }
 
     @Override
     public InputStream downloadFile(String key) {
         try {
-            return minioClient.getObject(
-                    GetObjectArgs.builder()
-                            .bucket(bucketName)
-                            .object(key)
-                            .build()
-            );
+            return s3Client.getObject(b -> b.bucket(bucketName).key(key));
         } catch (Exception e) {
-            throw new RuntimeException("Failed to download file from MinIO", e);
+            throw new RuntimeException("Failed to download file from storage", e);
         }
     }
 
     @Override
     public void deleteFile(String key) {
         try {
-            minioClient.removeObject(
-                    RemoveObjectArgs.builder()
-                            .bucket(bucketName)
-                            .object(key)
-                            .build()
-            );
+            s3Client.deleteObject(b -> b.bucket(bucketName).key(key));
         } catch (Exception e) {
-            throw new RuntimeException("Failed to delete file from MinIO", e);
+            throw new RuntimeException("Failed to delete file from storage", e);
         }
     }
 }
