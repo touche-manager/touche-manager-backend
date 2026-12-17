@@ -50,6 +50,8 @@ class EnrollmentServiceImplTest {
     private UserRepository userRepository;
     @Mock
     private PaymentService paymentService;
+    @Mock
+    private com.touchemanager.shared.config.MercadoPagoProperties mercadoPagoProperties;
 
     @InjectMocks
     private EnrollmentServiceImpl enrollmentService;

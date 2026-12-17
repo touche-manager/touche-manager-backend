@@ -8,5 +8,6 @@ public record PouleStandingEntry(
         int victories,
         int touchesScored,
         int touchesReceived,
-        int indicator   // touchesScored - touchesReceived
+        int indicator,  // touchesScored - touchesReceived
+        int bouts       // finished poule bouts fought, for the V/M victory index
 ) {}

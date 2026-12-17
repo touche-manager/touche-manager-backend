@@ -30,7 +30,11 @@ class PouleStandingsSortTest {
     // ── Helper ──────────────────────────────────────────────────────────────────
 
     private PouleStandingEntry entry(long id, String name, int victories, int ta, int tr) {
-        return new PouleStandingEntry(id, name, null, 1, victories, ta, tr, ta - tr);
+        return entry(id, name, victories, ta, tr, 5);
+    }
+
+    private PouleStandingEntry entry(long id, String name, int victories, int ta, int tr, int bouts) {
+        return new PouleStandingEntry(id, name, null, 1, victories, ta, tr, ta - tr, bouts);
     }
 
     private List<PouleStandingEntry> sorted(PouleStandingEntry... entries) {
@@ -165,6 +169,19 @@ class PouleStandingsSortTest {
 
         assertThat(result).extracting(PouleStandingEntry::fullName)
                 .containsExactly("First", "Second");
+    }
+
+    @Test
+    @DisplayName("Poules of different sizes are compared by victory index V/M, not raw victories")
+    void differentPouleSizes_useVictoryIndex() {
+        // 4 wins out of 6 bouts (poule of 7) = 0.67; 4 wins out of 5 bouts (poule of 6) = 0.80
+        var bigPoule   = entry(1, "4 of 6", 4, 26, 15, 6);
+        var smallPoule = entry(2, "4 of 5", 4, 22, 14, 5);
+        // 5 wins out of 6 = 0.83 beats both
+        var best       = entry(3, "5 of 6", 5, 28, 12, 6);
+
+        assertThat(sorted(bigPoule, smallPoule, best)).extracting(PouleStandingEntry::fullName)
+                .containsExactly("5 of 6", "4 of 5", "4 of 6");
     }
 
     @Test

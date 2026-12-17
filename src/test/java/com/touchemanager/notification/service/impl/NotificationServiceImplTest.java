@@ -47,6 +47,9 @@ class NotificationServiceImplTest {
     @Mock
     private NotificationSseEmitterRegistry sseEmitterRegistry;
 
+    @Mock
+    private com.touchemanager.notification.fcm.FcmService fcmService;
+
     @InjectMocks
     private NotificationServiceImpl service;
 

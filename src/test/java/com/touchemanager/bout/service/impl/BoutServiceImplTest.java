@@ -53,6 +53,17 @@ class BoutServiceImplTest {
     @Mock
     private com.touchemanager.bout.sse.BoutSseEmitterRegistry sseEmitterRegistry;
 
+    @Mock
+    private com.touchemanager.auth.repository.UserRepository userRepository;
+
+    @Mock
+    private com.touchemanager.tournament.sse.TournamentSseRegistry tournamentSseRegistry;
+
+    @Mock
+    private com.touchemanager.tournament.repository.PouleRepository pouleRepository;
+
+    private com.touchemanager.auth.entity.User referee;
+
     @InjectMocks
     private BoutServiceImpl service;
 
@@ -74,11 +85,13 @@ class BoutServiceImplTest {
         tournament.setBasePrice(BigDecimal.valueOf(1000));
 
         athleteLeft = new Athlete();
+        athleteLeft.setUser(user(1L, "ana@test.com"));
         athleteLeft.setId(10L);
         athleteLeft.setFirstName("Ana");
         athleteLeft.setLastName("García");
 
         athleteRight = new Athlete();
+        athleteRight.setUser(user(2L, "pedro@test.com"));
         athleteRight.setId(20L);
         athleteRight.setFirstName("Pedro");
         athleteRight.setLastName("López");
@@ -91,6 +104,17 @@ class BoutServiceImplTest {
         activeBout.setFormat(BoutFormat.POULE);
         activeBout.setStatus(BoutStatus.IN_PROGRESS);
         activeBout.setEvents(new ArrayList<>());
+
+        referee = user(3L, "referee@test.com");
+        activeBout.setReferees(new ArrayList<>(java.util.List.of(referee)));
+        org.mockito.Mockito.lenient().when(userRepository.findByEmail("referee@test.com")).thenReturn(Optional.of(referee));
+    }
+
+    private com.touchemanager.auth.entity.User user(Long id, String email) {
+        com.touchemanager.auth.entity.User u = new com.touchemanager.auth.entity.User();
+        u.setId(id);
+        u.setEmail(email);
+        return u;
     }
 
     @Test
@@ -125,7 +149,7 @@ class BoutServiceImplTest {
     }
 
     @Test
-    void recordEvent_AutoFinishesPouleAtTarget() {
+    void recordEvent_ReachingTarget_LeavesFinishToReferee() {
         // Bout already has 4 points on the left — next touche should finish it
         activeBout.setScoreLeft(4);
 
@@ -145,8 +169,44 @@ class BoutServiceImplTest {
 
         BoutResponse response = service.recordEvent("referee@test.com", 100L, eventRequest);
 
+        // The referee confirms the end of the bout explicitly (finish button)
         assertThat(response.scoreLeft()).isEqualTo(5);
+        assertThat(response.status()).isEqualTo(BoutStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void recordEvent_RejectsRefereeNotAssigned() {
+        com.touchemanager.auth.entity.User other = user(9L, "other@test.com");
+        when(userRepository.findByEmail("other@test.com")).thenReturn(Optional.of(other));
+        when(boutRepository.findById(100L)).thenReturn(Optional.of(activeBout));
+
+        BoutEventRequest eventRequest = new BoutEventRequest();
+        eventRequest.setSide(EventSide.LEFT);
+        eventRequest.setEventType(EventType.TOUCHE);
+
+        assertThatThrownBy(() -> service.recordEvent("other@test.com", 100L, eventRequest))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void finishBout_RejectsBoutNotStarted() {
+        activeBout.setStatus(BoutStatus.PENDING);
+        when(boutRepository.findById(100L)).thenReturn(Optional.of(activeBout));
+
+        assertThatThrownBy(() -> service.finishBout("referee@test.com", 100L))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void finishBout_DeclaresWinnerByScore() {
+        activeBout.setScoreLeft(3);
+        activeBout.setScoreRight(5);
+        when(boutRepository.findById(100L)).thenReturn(Optional.of(activeBout));
+        when(boutRepository.save(any(Bout.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        BoutResponse response = service.finishBout("referee@test.com", 100L);
+
         assertThat(response.status()).isEqualTo(BoutStatus.FINISHED);
-        assertThat(response.winnerId()).isEqualTo(athleteLeft.getId());
+        assertThat(response.winnerId()).isEqualTo(athleteRight.getId());
     }
 }

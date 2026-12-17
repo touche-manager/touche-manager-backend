@@ -28,6 +28,7 @@ import com.touchemanager.notification.service.NotificationService;
 import com.touchemanager.notification.entity.NotificationType;
 import com.touchemanager.notification.dto.NotificationDTO;
 import com.touchemanager.shared.exception.UserNotFoundException;
+import com.touchemanager.shared.util.AfterCommit;
 import com.touchemanager.tournament.dto.AssignRefereeRequest;
 import com.touchemanager.tournament.dto.OrganizerTournamentResponse;
 import com.touchemanager.tournament.entity.Enrollment;
@@ -38,6 +39,8 @@ import com.touchemanager.tournament.entity.Tournament;
 import com.touchemanager.tournament.entity.TournamentPhase;
 import com.touchemanager.tournament.repository.EnrollmentRepository;
 import com.touchemanager.tournament.repository.PouleRepository;
+import com.touchemanager.tournament.repository.RefereeApplicationRepository;
+import com.touchemanager.tournament.entity.RefereeApplicationStatus;
 import com.touchemanager.tournament.repository.TournamentRepository;
 import com.touchemanager.tournament.sse.TournamentSseRegistry;
 import lombok.RequiredArgsConstructor;
@@ -68,6 +71,7 @@ public class BoutServiceImpl implements BoutService {
     private final AthleteRepository athleteRepository;
     private final UserRepository userRepository;
     private final PouleRepository pouleRepository;
+    private final RefereeApplicationRepository refereeApplicationRepository;
     private final NotificationService notificationService;
     private final BoutSseEmitterRegistry sseEmitterRegistry;
     private final TournamentSseRegistry tournamentSseRegistry;
@@ -122,6 +126,11 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse startBout(String email, Long boutId) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
+
+        if (bout.getAthleteRight() == null) {
+            throw new IllegalStateException("No se puede iniciar un asalto sin rival (BYE).");
+        }
 
         if (bout.getStatus() != BoutStatus.PENDING) {
             throw new IllegalArgumentException("Bout has already been started or finished");
@@ -191,6 +200,7 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse recordEvent(String email, Long boutId, BoutEventRequest request) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
 
         if (bout.getStatus() != BoutStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Bout is not in progress");
@@ -264,6 +274,7 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse updateElapsedTime(String email, Long boutId, int elapsedSeconds) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
 
         if (bout.getStatus() != BoutStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Bout is not in progress");
@@ -279,6 +290,7 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse updateTimerState(String email, Long boutId, int elapsedSeconds, boolean timerPaused, Integer currentPeriod) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
 
         if (bout.getStatus() != BoutStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Bout is not in progress");
@@ -298,9 +310,13 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse finishBout(String email, Long boutId) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
 
         if (bout.getStatus() == BoutStatus.FINISHED) {
             throw new IllegalArgumentException("Bout is already finished");
+        }
+        if (bout.getStatus() != BoutStatus.IN_PROGRESS) {
+            throw new IllegalStateException("El asalto todavía no comenzó.");
         }
 
         // Anti-tie: if scores are tied, require priority to be set
@@ -334,6 +350,7 @@ public class BoutServiceImpl implements BoutService {
     @Transactional
     public BoutResponse assignPriority(String email, Long boutId, EventSide side) {
         Bout bout = getBout(boutId);
+        assertAssignedReferee(email, bout);
 
         if (bout.getStatus() == BoutStatus.FINISHED) {
             throw new IllegalArgumentException("No se puede asignar prioridad a un asalto finalizado");
@@ -369,7 +386,11 @@ public class BoutServiceImpl implements BoutService {
     }
 
     private void publishLiveUpdate(Bout bout) {
-        sseEmitterRegistry.broadcast(bout.getId(), toLiveUpdate(bout));
+        Long boutId = bout.getId();
+        BoutLiveUpdate update = toLiveUpdate(bout);
+        // Spectators re-fetch the bout as soon as they get the event, so it must
+        // not be sent before the new state is committed or they read stale data.
+        AfterCommit.run(() -> sseEmitterRegistry.broadcast(boutId, update));
     }
 
     private BoutLiveUpdate toLiveUpdate(Bout bout) {
@@ -430,6 +451,12 @@ public class BoutServiceImpl implements BoutService {
             log.warn("Elimination bout {} finished without a winner — cannot advance", finishedBout.getId());
             return;
         }
+
+        // Two referees can finish the bouts that feed the same next-round slot at the same
+        // moment. Without this lock each transaction sees its partner as unfinished and the
+        // next-round bout is never created. The lock makes the second one wait for the first
+        // to commit, so it then sees both winners.
+        tournamentRepository.lockById(finishedBout.getTournament().getId());
 
         EliminationRound currentRound = finishedBout.getEliminationRound();
 
@@ -596,6 +623,22 @@ public class BoutServiceImpl implements BoutService {
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
+    /**
+     * Only the referees assigned to the bout (elimination) or to its poule may run it.
+     */
+    private void assertAssignedReferee(String email, Bout bout) {
+        User referee = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UserNotFoundException(email));
+        boolean assignedToBout = bout.getReferees().stream()
+                .anyMatch(r -> r.getId().equals(referee.getId()));
+        boolean assignedToPoule = bout.getPoule() != null && bout.getPoule().getReferees().stream()
+                .anyMatch(r -> r.getId().equals(referee.getId()));
+        if (!assignedToBout && !assignedToPoule) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "No estás asignado como árbitro de este asalto.");
+        }
+    }
+
     private Bout getBout(Long boutId) {
         return boutRepository.findById(boutId)
                 .orElseThrow(() -> new BoutNotFoundException(boutId));
@@ -717,6 +760,10 @@ public class BoutServiceImpl implements BoutService {
         Bout bout = getBout(boutId);
         User referee = userRepository.findById(request.refereeUserId())
                 .orElseThrow(() -> new IllegalArgumentException("Referee not found: " + request.refereeUserId()));
+        if (!refereeApplicationRepository.existsByRefereeIdAndTournamentIdAndStatus(
+                referee.getId(), bout.getTournament().getId(), RefereeApplicationStatus.ACCEPTED)) {
+            throw new IllegalStateException("Solo se pueden asignar árbitros con la solicitud aceptada para este torneo.");
+        }
         if (!bout.getReferees().contains(referee)) {
             bout.getReferees().add(referee);
             boutRepository.save(bout);

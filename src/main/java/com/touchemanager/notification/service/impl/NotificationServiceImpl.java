@@ -22,9 +22,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.touchemanager.notification.fcm.FcmService;
+import com.touchemanager.shared.util.AfterCommit;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -134,19 +136,24 @@ public class NotificationServiceImpl implements NotificationService {
 
         NotificationDTO dto = toDto(notificationRepository.save(notification));
 
-        // Push via SSE if the user has the app open
-        sseEmitterRegistry.send(recipient.getUser().getId(), dto);
-
-        // FCM push: upcoming bout is always high priority
-        fcmService.sendToUser(
-            recipient.getUser().getId(),
-            "Touché Manager",
-            String.format("En %d minutos: combate en %s", minutesAhead, piste),
-            Map.of("type", NotificationType.UPCOMING_BOUT.name(),
-                    "boutId", bout.getId().toString())
-        );
+        Long recipientUserId = recipient.getUser().getId();
+        String pushBody = String.format("En %d minutos: combate contra %s en %s", minutesAhead, opponentName, piste);
+        Map<String, String> pushData = pushData(NotificationType.UPCOMING_BOUT, bout.getTournament().getId(), bout.getId());
+        AfterCommit.run(() -> {
+            // SSE if the user has the app open, FCM for a closed app or locked device
+            sseEmitterRegistry.send(recipientUserId, dto);
+            fcmService.sendToUser(recipientUserId, "Touché Manager", pushBody, pushData);
+        });
 
         return dto;
+    }
+
+    private Map<String, String> pushData(NotificationType type, Long tournamentId, Long boutId) {
+        Map<String, String> data = new HashMap<>();
+        data.put("type", type.name());
+        if (tournamentId != null) data.put("tournamentId", tournamentId.toString());
+        if (boutId != null) data.put("boutId", boutId.toString());
+        return data;
     }
 
     private User getUser(String email) {
@@ -178,15 +185,16 @@ public class NotificationServiceImpl implements NotificationService {
 
         NotificationDTO dto = toDto(notificationRepository.save(notification));
 
-        // Push via SSE if the user has the app open; notification is persisted in DB regardless
-        sseEmitterRegistry.send(recipientUserId, dto);
-
-        // FCM push for high-priority events (app closed / device locked)
-        if (FCM_PRIORITY_TYPES.contains(type)) {
-            fcmService.sendToUser(recipientUserId, "Touché Manager", message,
-                    Map.of("type", type.name(),
-                           "tournamentId", tournamentId != null ? tournamentId.toString() : ""));
-        }
+        boolean push = FCM_PRIORITY_TYPES.contains(type);
+        Map<String, String> pushData = pushData(type, tournamentId, boutId);
+        AfterCommit.run(() -> {
+            // SSE if the user has the app open; the notification is persisted regardless
+            sseEmitterRegistry.send(recipientUserId, dto);
+            // FCM for high-priority events (app closed / device locked)
+            if (push) {
+                fcmService.sendToUser(recipientUserId, "Touché Manager", message, pushData);
+            }
+        });
 
         log.info("Notification sent to user {}: {} ({})", recipientUserId, message, type);
         return dto;

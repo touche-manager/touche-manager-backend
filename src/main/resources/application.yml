@@ -10,6 +10,9 @@ spring:
     password: ${POSTGRES_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
+    # Keep DB connections scoped to transactions: with open-in-view, every open SSE
+    # stream held a pooled connection for its whole lifetime and exhausted the pool.
+    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: false

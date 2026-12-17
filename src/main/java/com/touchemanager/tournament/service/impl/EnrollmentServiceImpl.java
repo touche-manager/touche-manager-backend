@@ -1,5 +1,7 @@
 package com.touchemanager.tournament.service.impl;
 
+import com.touchemanager.tournament.entity.TournamentPhase;
+import com.touchemanager.shared.config.MercadoPagoProperties;
 import com.touchemanager.athlete.entity.Athlete;
 import com.touchemanager.athlete.entity.AthleteDocument;
 import com.touchemanager.athlete.repository.AthleteDocumentRepository;
@@ -40,6 +42,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     private final AthleteDocumentRepository athleteDocumentRepository;
     private final UserRepository userRepository;
     private final PaymentService paymentService;
+    private final MercadoPagoProperties mercadoPagoProperties;
 
     @Override
     @Transactional
@@ -48,6 +51,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
 
         Tournament tournament = tournamentRepository.findById(request.tournamentId())
                 .orElseThrow(() -> new IllegalArgumentException("Torneo no encontrado con ID: " + request.tournamentId()));
+
+        // Once poules are drawn the field is fixed: a new entry would not be in any poule
+        if (tournament.getPhase() != TournamentPhase.ENROLLMENT) {
+            throw new IllegalStateException("Las inscripciones para este torneo están cerradas: el torneo ya comenzó.");
+        }
 
         // 1. Validate athlete documentation is complete (Apto Médico y Comprobante cargados)
         List<AthleteDocument> documents = athleteDocumentRepository.findByAthleteId(athlete.getId());
@@ -146,6 +154,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     @Transactional
     public EnrollmentResponse confirmPayment(String email, Long enrollmentId, String paymentId) {
+        // This is the local payment simulator. With Mercado Pago enabled the payment is only
+        // confirmed by the webhook (or the redirect), which verify it against Mercado Pago.
+        if (mercadoPagoProperties.isEnabled()) {
+            throw new IllegalStateException("El pago se confirma automáticamente a través de Mercado Pago.");
+        }
         Athlete athlete = getAthleteByEmail(email);
 
         Enrollment enrollment = enrollmentRepository.findById(enrollmentId)
@@ -174,6 +187,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
 
         if (!enrollment.getAthlete().getId().equals(athlete.getId())) {
             throw new IllegalArgumentException("Acceso denegado: esta inscripción no pertenece a tu perfil.");
+        }
+
+        // Leaving after the draw would leave a ghost fencer in a poule
+        if (enrollment.getTournament().getPhase() != TournamentPhase.ENROLLMENT) {
+            throw new IllegalStateException("No se puede cancelar la inscripción: el torneo ya comenzó.");
         }
 
         enrollment.setStatus(EnrollmentStatus.CANCELLED);
@@ -205,7 +223,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     }
 
     private EnrollmentResponse mapToResponse(Enrollment enrollment) {
-        String paymentLink = paymentService.createPaymentLink(enrollment);
+        // Only pending enrollments need a checkout; creating a Mercado Pago preference
+        // is a remote call, so skip it for paid or cancelled ones.
+        String paymentLink = enrollment.getStatus() == EnrollmentStatus.PENDING_PAYMENT
+                ? paymentService.createPaymentLink(enrollment)
+                : null;
         return new EnrollmentResponse(
                 enrollment.getId(),
                 enrollment.getAthlete().getId(),

@@ -3,6 +3,7 @@ package com.touchemanager.bout.sse;
 import com.touchemanager.bout.dto.BoutLiveUpdate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -33,6 +34,11 @@ public class BoutSseEmitterRegistry {
         emitter.onCompletion(() -> remove(boutId, emitter));
         emitter.onTimeout(() -> remove(boutId, emitter));
         emitter.onError(e -> remove(boutId, emitter));
+        try {
+            emitter.send(SseEmitter.event().comment("connected"));
+        } catch (IOException e) {
+            remove(boutId, emitter);
+        }
 
         log.info("New SSE subscriber for bout {} ({} active)", boutId, emitters.size());
         return emitter;
@@ -51,6 +57,23 @@ public class BoutSseEmitterRegistry {
                 remove(boutId, emitter);
             }
         }
+    }
+
+/**
+     * Sends a comment line to every open stream. Proxies close connections that stay silent
+     * for too long, and it also lets the server notice spectators that already left.
+     */
+    @Scheduled(fixedRate = 25_000)
+    public void heartbeat() {
+        activeEmitters.forEach((key, emitters) -> {
+            for (SseEmitter emitter : List.copyOf(emitters)) {
+                try {
+                    emitter.send(SseEmitter.event().comment("ping"));
+                } catch (IOException | IllegalStateException e) {
+                    remove(key, emitter);
+                }
+            }
+        });
     }
 
     private void remove(Long boutId, SseEmitter emitter) {

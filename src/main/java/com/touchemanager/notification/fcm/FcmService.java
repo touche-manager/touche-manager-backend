@@ -2,7 +2,7 @@ package com.touchemanager.notification.fcm;
 
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.Message;
-import com.google.firebase.messaging.Notification;
+import com.google.firebase.messaging.WebpushConfig;
 import com.touchemanager.notification.entity.FcmToken;
 import com.touchemanager.notification.repository.FcmTokenRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +35,13 @@ public class FcmService {
         for (FcmToken fcmToken : tokens) {
             try {
                 Message.Builder builder = Message.builder()
-                        .setToken(fcmToken.getToken());
+                        .setToken(fcmToken.getToken())
+                        // Data-only messages default to normal urgency, which phones in
+                        // battery saving deliver late; these are time-sensitive (bout calls).
+                        .setWebpushConfig(WebpushConfig.builder()
+                                .putHeader("Urgency", "high")
+                                .putHeader("TTL", "600")
+                                .build());
 
                 // We only use data payload so the Service Worker can fully customize the notification UI
                 // and avoid showing a duplicate default notification.

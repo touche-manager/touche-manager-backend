@@ -99,6 +99,12 @@ public class GlobalExceptionHandler {
      * Handles bad enum or date query-param values (e.g. invalid category, malformed date).
      * Returns 400 with a descriptive message instead of a generic 500.
      */
+    @ExceptionHandler(IllegalStateException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiResponse<Void> handleIllegalState(IllegalStateException ex) {
+        return new ApiResponse<>(false, ex.getMessage(), null);
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {

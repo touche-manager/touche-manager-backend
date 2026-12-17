@@ -13,6 +13,7 @@ import com.touchemanager.bout.entity.EliminationRound;
 import com.touchemanager.bout.repository.BoutRepository;
 import com.touchemanager.bout.service.BoutService;
 import com.touchemanager.shared.exception.TournamentNotFoundException;
+import com.touchemanager.shared.exception.TournamentNotOwnedException;
 import com.touchemanager.shared.exception.UserNotFoundException;
 import com.touchemanager.tournament.dto.AssignRefereeRequest;
 import com.touchemanager.tournament.dto.EliminationBracketResponse;
@@ -60,8 +61,7 @@ public class PouleServiceImpl implements PouleService {
     @Override
     @Transactional
     public List<PouleResponse> generatePoules(String organizerEmail, Long tournamentId) {
-        Tournament tournament = tournamentRepository.findById(tournamentId)
-                .orElseThrow(() -> new TournamentNotFoundException(tournamentId));
+        Tournament tournament = getOwnedTournament(organizerEmail, tournamentId);
 
         if (tournament.getPhase() != TournamentPhase.ENROLLMENT) {
             throw new IllegalStateException("Solo se pueden generar poules si el torneo esta en fase de inscripcion.");
@@ -260,8 +260,16 @@ public class PouleServiceImpl implements PouleService {
     public PouleResponse assignRefereeToPoule(String organizerEmail, Long pouleId, AssignRefereeRequest request) {
         Poule poule = pouleRepository.findById(pouleId)
                 .orElseThrow(() -> new IllegalArgumentException("Poule no encontrada: " + pouleId));
+        assertOwner(organizerEmail, poule.getTournament());
+        if (poule.getStatus() == PouleStatus.FINISHED) {
+            throw new IllegalStateException("La poule ya finalizó.");
+        }
         User referee = userRepository.findById(request.refereeUserId())
                 .orElseThrow(() -> new UserNotFoundException(request.refereeUserId().toString()));
+        if (!refereeApplicationRepository.existsByRefereeIdAndTournamentIdAndStatus(
+                referee.getId(), poule.getTournament().getId(), RefereeApplicationStatus.ACCEPTED)) {
+            throw new IllegalStateException("Solo se pueden asignar árbitros con la solicitud aceptada para este torneo.");
+        }
         if (!poule.getReferees().contains(referee)) {
             poule.getReferees().add(referee);
             pouleRepository.save(poule);
@@ -284,6 +292,7 @@ public class PouleServiceImpl implements PouleService {
     public PouleResponse removeRefereeFromPoule(String organizerEmail, Long pouleId, Long refereeUserId) {
         Poule poule = pouleRepository.findById(pouleId)
                 .orElseThrow(() -> new IllegalArgumentException("Poule no encontrada: " + pouleId));
+        assertOwner(organizerEmail, poule.getTournament());
 
         // Find the referee before removing to send notification
         poule.getReferees().stream()
@@ -330,10 +339,12 @@ public class PouleServiceImpl implements PouleService {
 
                 statsMap.get(leftId).addScored(bout.getScoreLeft());
                 statsMap.get(leftId).addReceived(bout.getScoreRight());
+                statsMap.get(leftId).addBout();
 
                 if (rightId != null && statsMap.containsKey(rightId)) {
                     statsMap.get(rightId).addScored(bout.getScoreRight());
                     statsMap.get(rightId).addReceived(bout.getScoreLeft());
+                    statsMap.get(rightId).addBout();
                 }
 
                 // Victories
@@ -358,13 +369,18 @@ public class PouleServiceImpl implements PouleService {
 
     /**
      * Official FIE tie-break order:
-     * 1) victories DESC, 2) indicator (TA-TR) DESC, 3) touches scored DESC,
+     * 1) victory index V/M DESC (victories over bouts fought, so fencers from poules of
+     *    different sizes compare fairly), 2) indicator (TA-TR) DESC, 3) touches scored DESC,
      * 4) on a perfect tie, direct confrontation (head-to-head winner first).
      * Each criterion is reversed independently to avoid the Java Comparator
      * pitfall where chained .reversed() inverts the whole comparator.
      */
     static Comparator<PouleStandingEntry> pouleStandingsComparator(Map<Long, Map<Long, Long>> headToHead) {
-        return Comparator.<PouleStandingEntry>comparingInt(PouleStandingEntry::victories).reversed()
+        Comparator<PouleStandingEntry> byVictoryIndex = (a, b) ->
+                // a.v/a.m vs b.v/b.m, cross-multiplied to stay in integers; higher index first
+                Long.compare((long) b.victories() * Math.max(a.bouts(), 1),
+                             (long) a.victories() * Math.max(b.bouts(), 1));
+        return byVictoryIndex
                 .thenComparing(Comparator.comparingInt(PouleStandingEntry::indicator).reversed())
                 .thenComparing(Comparator.comparingInt(PouleStandingEntry::touchesScored).reversed())
                 .thenComparing((a, b) -> {
@@ -385,11 +401,16 @@ public class PouleServiceImpl implements PouleService {
     @Override
     @Transactional
     public EliminationBracketResponse generateEliminationBracket(String organizerEmail, Long tournamentId) {
-        Tournament tournament = tournamentRepository.findById(tournamentId)
-                .orElseThrow(() -> new TournamentNotFoundException(tournamentId));
+        Tournament tournament = getOwnedTournament(organizerEmail, tournamentId);
 
         if (tournament.getPhase() != TournamentPhase.POULES_IN_PROGRESS) {
             throw new IllegalStateException("Solo se puede generar el bracket si el torneo esta en fase de poules.");
+        }
+        // Seeding comes from the poule results, so an unfinished poule would seed with partial data
+        boolean allPoulesFinished = pouleRepository.findByTournamentIdOrderByNumberAsc(tournamentId).stream()
+                .allMatch(p -> p.getStatus() == PouleStatus.FINISHED);
+        if (!allPoulesFinished) {
+            throw new IllegalStateException("Todas las poules deben estar finalizadas antes de generar el bracket.");
         }
 
         List<PouleStandingEntry> standings = computePouleStandings(tournamentId);
@@ -699,16 +720,15 @@ public class PouleServiceImpl implements PouleService {
         List<TournamentResultResponse.PouleSheet> sheets = new ArrayList<>();
 
         for (Poule poule : poules) {
-            List<Athlete> athletes = poule.getAthletes();
+            // Fetch bouts for this poule (ordered for stable display)
+            List<Bout> bouts = boutRepository.findByPouleIdOrderByBoutOrderAsc(poule.getId());
+            List<Athlete> athletes = orderedAthletes(poule, bouts);
             int size = athletes.size();
             // index map: athleteId → 1-based position in this poule
             Map<Long, Integer> indexMap = new LinkedHashMap<>();
             for (int i = 0; i < size; i++) {
                 indexMap.put(athletes.get(i).getId(), i + 1);
             }
-
-            // Fetch bouts for this poule (ordered for stable display)
-            List<Bout> bouts = boutRepository.findByPouleIdOrderByBoutOrderAsc(poule.getId());
 
             // Build cell map: key = "rowIdx-colIdx", value = "V5" / "D3"
             Map<String, String> cellMap = new HashMap<>();
@@ -951,6 +971,20 @@ public class PouleServiceImpl implements PouleService {
         return new EliminationBracketResponse(tournament.getId(), tournament.getName(), tableauSize, roundMap);
     }
 
+    private Tournament getOwnedTournament(String organizerEmail, Long tournamentId) {
+        Tournament tournament = tournamentRepository.findById(tournamentId)
+                .orElseThrow(() -> new TournamentNotFoundException(tournamentId));
+        assertOwner(organizerEmail, tournament);
+        return tournament;
+    }
+
+    private void assertOwner(String organizerEmail, Tournament tournament) {
+        User organizer = getUserByEmail(organizerEmail);
+        if (tournament.getCreatedBy() == null || !tournament.getCreatedBy().getId().equals(organizer.getId())) {
+            throw new TournamentNotOwnedException(tournament.getId());
+        }
+    }
+
     private User getUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new UserNotFoundException(email));
@@ -990,6 +1024,9 @@ public class PouleServiceImpl implements PouleService {
             throw new IllegalStateException(
                     "La poule ya fue iniciada o finalizada (estado actual: " + poule.getStatus() + ").");
         }
+        if (poule.getTournament().getPhase() != TournamentPhase.POULES_IN_PROGRESS) {
+            throw new IllegalStateException("El torneo no está en fase de poules.");
+        }
 
         // Transition poule to IN_PROGRESS
         poule.setStatus(PouleStatus.IN_PROGRESS);
@@ -1027,11 +1064,36 @@ public class PouleServiceImpl implements PouleService {
 
     // ─────────────────────────────────────────────────────────────────────────
 
+    /**
+     * The poule_athletes join table has no order column, so the database returns the fencers
+     * in any order and the poule sheet rows would move around between reloads. The position of
+     * each fencer is recovered from the bouts instead: bout N was generated from row N of the
+     * FIE table, so its left fencer holds the table's left position and the right one the right.
+     */
+    static List<Athlete> orderedAthletes(Poule poule, List<Bout> bouts) {
+        List<Athlete> athletes = poule.getAthletes();
+        int n = athletes.size();
+        int[][] table = getFieBoutOrder(n);
+        Athlete[] byPosition = new Athlete[n];
+        for (Bout bout : bouts) {
+            Integer order = bout.getBoutOrder();
+            if (order == null || order < 1 || order > table.length || bout.getAthleteRight() == null) continue;
+            byPosition[table[order - 1][0] - 1] = bout.getAthleteLeft();
+            byPosition[table[order - 1][1] - 1] = bout.getAthleteRight();
+        }
+        List<Athlete> ordered = Arrays.stream(byPosition).filter(Objects::nonNull).distinct().toList();
+        if (ordered.size() != n) {
+            // Bouts do not match the table (e.g. hand-made data): fall back to a stable order
+            return athletes.stream().sorted(Comparator.comparing(Athlete::getId)).toList();
+        }
+        return ordered;
+    }
+
     private PouleResponse toPouleResponse(Poule poule) {
         List<Bout> bouts = boutRepository.findByPouleIdOrderByBoutOrderAsc(poule.getId());
         long finished = bouts.stream().filter(b -> b.getStatus() == BoutStatus.FINISHED).count();
 
-        List<PouleResponse.PouleAthleteInfo> athletes = poule.getAthletes().stream()
+        List<PouleResponse.PouleAthleteInfo> athletes = orderedAthletes(poule, bouts).stream()
                 .map(a -> new PouleResponse.PouleAthleteInfo(
                         a.getId(),
                         a.getFirstName() + " " + a.getLastName(),
@@ -1148,6 +1210,7 @@ public class PouleServiceImpl implements PouleService {
         int victories = 0;
         int scored = 0;
         int received = 0;
+        int bouts = 0;
 
         PouleStandingData(Athlete a, int pouleNumber) {
             this.athlete = a;
@@ -1157,6 +1220,7 @@ public class PouleServiceImpl implements PouleService {
         void addVictory()  { victories++; }
         void addScored(int s)   { scored += s; }
         void addReceived(int r) { received += r; }
+        void addBout()          { bouts++; }
 
         PouleStandingEntry toEntry() {
             return new PouleStandingEntry(
@@ -1167,7 +1231,8 @@ public class PouleServiceImpl implements PouleService {
                     victories,
                     scored,
                     received,
-                    scored - received
+                    scored - received,
+                    bouts
             );
         }
     }
